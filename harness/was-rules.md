@@ -42,7 +42,7 @@
 ```
 maxThreads = min(CPU_cores * 50, 500)
 minSpareThreads = maxThreads / 8
-acceptCount = 100 (고정)
+acceptCount = 1,024 (고정, somaxconn 4,096과 세트 -- 실제 큐 = min = 1,024)
 maxConnections = 8,192 (고정, NIO)
 ```
 
@@ -62,6 +62,8 @@ Heap_인스턴스 = floor(호스트_RAM * 0.625) / 인스턴스_수
 | 16 GB | 3 | 3,413m | Parallel GC |
 | 32 GB | 4 | 5,120m | G1 GC |
 
+**8 GB+ 단일 인스턴스 (비표준 구성, 2026-11-09 TA 결정)**: 표준 구성은 다중 인스턴스(무중단 재시작·과점유 방지). 부득이 단일로 운영 시 공식 준용 — 8 GB = 5,120m / 16 GB = 10,240m / 32 GB = 20,480m. GC는 §2.3 기준선 및 예외 규칙에 따라 프로젝트별 선택.
+
 ### 2.3 GC 결정 기준선
 
 ```
@@ -71,6 +73,12 @@ Java 21+ & Heap > 4,096m --> ZGC 검토 (--XX:+UseZGC)
 ```
 
 **근거**: 소형 힙에서 G1의 Region 메타데이터 오버헤드 및 Humongous Object 리스크 회피.
+
+**예외 (2026-11-09 TA 결정)**: 기준선은 범용 웹 서비스 기준 기본값이며 워크로드 특성에 따라 예외 허용.
+
+- 배치/처리량 위주 서비스: Heap > 4,096m에서도 Parallel GC 선택 가능 (STW 수초 감수, 처리량 최우선)
+- 지연 민감 온라인 서비스: Heap <= 4,096m에서도 G1 GC 선택 가능 (소형 힙 Region 오버헤드 감수, STW 단축 최우선)
+- 예외 적용 시 GC 로그로 Full GC 빈도·STW 시간 검증 후 확정
 
 ### 2.4 Metaspace 공통
 
@@ -166,8 +174,8 @@ Apache ProxyPass ttl (10s) < WAS keepAliveTimeout (15s)
 | 구분 | 정책 |
 | :--- | :--- |
 | **신규 프로젝트** | Java 25 LTS + Spring Boot 4.x |
-| **기존 운영 서비스** | 현행 유지 (15, 17, 25 그대로) |
-| **권장 전환** | Non-LTS(15) -> 최신 LTS(25), 각 팀 재량 |
+| **기존 운영 서비스** | 현행 유지 (8, 11, 17, 21, 25 그대로) |
+| **버전 상향** | 각 팀 재량 (Java 8은 GC 로그 옵션 분기 필수 -- 정본 STEP 3) |
 | **호환성 검증** | JDK 변경 시 전체 회귀 테스트 + GC 재튜닝 필수 |
 
 ---
@@ -182,14 +190,14 @@ net.ipv4.tcp_fin_timeout = 15
 net.ipv4.tcp_tw_reuse = 1
 ```
 
-### 용량 제한형 (인프라 규모별)
+### 용량 제한형 (정본 final/was.md STEP 1과 동일값)
 
-| 파라미터 | 표준 Baseline | 확장형 (64GB+ / 인스턴스 4+) |
-| :--- | :---: | :---: |
-| `fs.file-max` | 100,000 | 500,000 ~ 1,000,000 |
-| `net.core.somaxconn` | 2,048 | 4,096 |
-| `ulimit -n` | 65,536 | 131,072 |
-| `ulimit -u` | 4,096 | 16,384 |
+| 파라미터 | 표준값 |
+| :--- | :---: |
+| `fs.file-max` | 2,097,152 |
+| `net.core.somaxconn` | 4,096 (acceptCount 1,024와 세트) |
+| `ulimit -n` (LimitNOFILE) | 1,048,576 |
+| `ulimit -u` (LimitNPROC) | 65,536 |
 
 ---
 

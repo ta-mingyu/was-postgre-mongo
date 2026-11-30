@@ -41,7 +41,7 @@ MaxRequestWorkers                maxThreads                maxPoolSize
 |:---|:---|:---|:---|
 | **maxThreads** | 200 (4 Core 기준) | `min(CPU_cores * 50, 500)` | WAS가 동시에 요청을 처리하는 작업 스레드(Worker Thread)의 최대 개수. 톰캣이 한 번에 수행할 수 있는 연산의 상한선을 정의하며, 이 값을 초과하는 요청은 `acceptCount` 대기 큐에서 대기함 |
 | **minSpareThreads** | 25 (200 스레드 기준) | `maxThreads / 8` | 트래픽 유입 전 항상 대기 상태로 유지하는 최소 스레드 수. 요청이 도착하는 즉시 할당할 수 있는 예비 스레드를 확보하여 초기 응답 지연을 방지함 |
-| **acceptCount** | 100 (고정) | -- | 모든 스레드가 처리 중일 때 OS TCP 레벨에서 임시로 대기시키는 최대 요청 수. 이 큐마저 포화되면 후속 요청은 즉시 거부(Connection Refused)되어 상위 프록시가 빠르게 실패를 인지하고 재시도 또는 차단(Backpressure)을 수행함 |
+| **acceptCount** | 1,024 (고정) | -- | 모든 스레드가 처리 중일 때 OS TCP 레벨에서 임시로 대기시키는 최대 요청 수. 실제 큐는 `min(acceptCount, somaxconn 4,096)` = 1,024. 이 큐마저 포화되면 후속 요청은 즉시 거부(Connection Refused)되어 상위 프록시가 빠르게 실패를 인지하고 재시도 또는 차단(Backpressure)을 수행함 |
 | **maxConnections** | 8,192 (고정) | -- | NIO 커넥터가 동시에 열어둘 수 있는 총 TCP 소켓의 상한선. 스레드 수보다 크게 설정하는 이유는 NIO가 Keep-Alive 상태의 유휴 소켓을 스레드 할당 없이 메모리에 대기시키기 때문임. 이 한계에 도달하면 후속 연결은 `acceptCount` 대기 큐로 넘어감 |
 | **maxPoolSize (DB)** | 20 | `(DB_Cores * 2) + 여유량` | WAS 인스턴스가 DB와 맺는 상시 TCP 커넥션(HikariCP)의 최대 개수. **WAS 자원이 아닌 DB 서버 스펙 기준으로 독립 산정**함. DB 디스크 I/O 및 메모리 한계를 보호하기 위해 WAS 스레드 수와 무관하게 설정해야 하며, 과다 설정 시 DB Lock 경합 및 전체 TPS 저하를 유발함 |
 
@@ -60,6 +60,7 @@ MaxRequestWorkers                maxThreads                maxPoolSize
 
 - **Heap 분할 공식**: `floor(호스트_RAM * 0.625) / 인스턴스_수`
 - **예외**: 4 GB 단일 인스턴스 호스트는 OS 가용량 확보를 위해 보수적으로 **50%** (`2,048m`) 할당
+- **8 GB+ 단일 인스턴스 (비표준 구성)**: 표준 구성은 무중단 재시작·과점유 방지를 위한 다중 인스턴스. 부득이 단일로 운영 시 동일 공식 적용 — 8 GB = `5,120m` / 16 GB = `10,240m` / 32 GB = `20,480m`, GC는 §2.3 기준선 및 예외 규칙에 따라 프로젝트별 선택 (2026-11-09 TA 결정)
 - **Metaspace (모든 스펙 공통)**: Min `256m` / Max `512m` 고정 (역전 현상 및 입력 오류 방지)
 - **검증**: 16 GB / 3인스턴스 = `floor(16,384m * 0.625) / 3 = floor(10,240m) / 3 = 3,413m`
 
@@ -71,6 +72,11 @@ MaxRequestWorkers                maxThreads                maxPoolSize
 | **적용 스펙** | 4 GB / 8 GB / 16 GB 호스트 | 32 GB 이상 호스트 | 32 GB 이상 + Java 21+ 환경 |
 | **선택 사유** | 소형 힙에서 G1의 Region 메타데이터 오버헤드 및 Humongous Object 이슈를 회피하고 최고의 처리량(TPS)을 확보 | Heap 5 GB 이상에서 G1의 최소 Region 크기가 4 MB 이상 확보되어 Humongous Object 리스크가 감소하며, Heap 크기 대비 STW 시간 제어 능력이 실질적 이점을 제공 | 대규모 Heap에서 STW 시간을 1ms 이하로 제어 |
 
+> 위 기준선은 범용 웹 서비스 기준 **기본값**이며, 워크로드 특성에 따라 예외를 허용한다 (2026-11-09 TA 결정).
+> - **배치/처리량 위주 서비스**: Heap > 4 GB에서도 Parallel GC 선택 가능 — STW 수초 감수, 처리량 최우선
+> - **지연 민감 온라인 서비스**: Heap ≤ 4 GB에서도 G1 GC 선택 가능 — 소형 힙 Region 오버헤드 감수, STW 단축 최우선
+> - 예외 적용 시 GC 로그로 Full GC 빈도·STW 시간을 검증한 뒤 확정한다.
+
 ### 2.4 WAS 벤더별 적용 설정
 
 #### 2.4.1 Apache Tomcat 9.x (독립형)
@@ -81,7 +87,7 @@ MaxRequestWorkers                maxThreads                maxPoolSize
 <Connector port="8080" protocol="org.apache.coyote.http11.Http11NioProtocol"
            maxThreads="200"
            minSpareThreads="25"
-           acceptCount="100"
+           acceptCount="1024"
            maxConnections="8192"
            connectionTimeout="20000"
            keepAliveTimeout="15000"
@@ -98,8 +104,8 @@ JAVA_OPTS="-Xms2560m -Xmx2560m \
            -XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m \
            -XX:+UseParallelGC \
            -XX:+HeapDumpOnOutOfMemoryError \
-           -XX:HeapDumpPath=/var/log/tomcat/heapdump.hprof \
-           -Xlog:gc*:file=/var/log/tomcat/gc.log:time,uptime,level,tags:filecount=10,filesize=50M"
+           -XX:HeapDumpPath=/var/log/tomcat \
+           -Xlog:gc*:file=/var/log/tomcat/gc-%p.log:time,uptime,level,tags:filecount=10,filesize=50M"
 ```
 
 #### 2.4.2 Spring Boot 내장 Tomcat
@@ -113,7 +119,7 @@ server:
       max: 200
       min-spare: 25
     max-connections: 8192
-    accept-count: 100
+    accept-count: 1024
     connection-timeout: 20s
     keep-alive-timeout: 15s
     max-keep-alive-requests: 100
@@ -128,7 +134,8 @@ JAVA_OPTS="-Xms2560m -Xmx2560m \
            -XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m \
            -XX:+UseParallelGC \
            -XX:+HeapDumpOnOutOfMemoryError \
-           -Xlog:gc*:file=/var/log/app/gc.log:time,uptime,level,tags:filecount=10,filesize=50M"
+           -XX:HeapDumpPath=/var/log/app \
+           -Xlog:gc*:file=/var/log/app/gc-%p.log:time,uptime,level,tags:filecount=10,filesize=50M"
 ```
 
 **하위 호환성 매핑**
@@ -141,15 +148,14 @@ JAVA_OPTS="-Xms2560m -Xmx2560m \
 > - **Spring Boot 2.x**: 아래 매핑표에 따라 프로퍼티 키 및 값을 변환하여 적용
 > - **Spring (Non-Boot) / 전자정부프레임워크**: `application.yml` 프로퍼티가 아닌 `server.xml` 또는 `TomcatServletWebServerFactory` Bean 설정으로 직접 제어해야 함. 2.4.1절(Apache Tomcat 9.x 독립형)의 `server.xml` Connector 설정을 참조할 것
 
-> **Spring Boot 3.0에서 구 프로퍼티 키(`server.tomcat.max-threads` 등)가 제거되고 `threads.*` 네임스페이스로 단일화되는 파괴적 변경(Breaking Change)이 있었음.** 단, `threads.max`/`threads.min-spare`는 **Boot 2.0부터 이미 사용 가능**했으며, Boot 2.x에서는 구 키와 신 키가 deprecated 병존 상태였음. Boot 2.x 환경에서는 운영 중인 세부 버전을 확인할 것. (2026-07-02 정정 — 기존 "2.4 기점" 표기는 사실 오류)
+> **Spring Boot 프로퍼티 키는 버전별로 상이함(공식 Configuration Changelog 기준).** `threads.*` 네임스페이스는 Boot 2.3.0 도입(구 키 `server.tomcat.max-threads` 등은 Boot 3.0에서 제거), `server.tomcat.connection-timeout`은 2.2.0 도입(구 키 `server.connection-timeout`은 2.3에서 제거), `keep-alive-timeout`·`max-keep-alive-requests`는 2.5.0 도입(2.4 이하는 Bean 오버라이드 필요). Boot 2.x 환경에서는 운영 중인 세부 버전을 확인할 것.
 
-| Boot 3.x / 4.x (본 규정) | Boot 2.x (2.0~2.7) | Boot 1.x | 비고 |
-|:---|:---|:---|:---|
-| `server.tomcat.threads.max` | `server.tomcat.threads.max` | `server.tomcat.max-threads` | `threads.*` 네임스페이스는 Boot 2.0 도입. 구 키는 Boot 3.0에서 제거. Boot 4.x는 3.x와 동일 |
-| `server.tomcat.threads.min-spare` | `server.tomcat.threads.min-spare` | `server.tomcat.min-spare-threads` | 동일 |
-| `server.tomcat.connection-timeout: 20s` | `20000` (ms 정수) | `20000` (ms 정수) | Boot 3.x/4.x는 Duration, Boot 2.x는 밀리초 정수 |
-| `server.tomcat.keep-alive-timeout: 15s` | `15000` (ms 정수, **2.5.0+**) | Bean 오버라이드 필요 | 프로퍼티 지원은 **Boot 2.5.0**부터 (기존 "2.3.0" 정정). Boot 4.x는 3.x와 동일 |
-| `server.tomcat.max-keep-alive-requests: 100` | `100` (**2.4.0+**) | Bean 오버라이드 필요 | 프로퍼티 지원은 Boot 2.4.0부터. Boot 4.x는 3.x와 동일 |
+| Boot 3.x / 4.x 키 (본 규정) | 사용 가능 버전 | 그 이전 버전에서는 |
+|:---|:---|:---|
+| `server.tomcat.threads.max` / `threads.min-spare` | 2.3.0+ | `server.tomcat.max-threads` / `server.tomcat.min-spare-threads` (Boot 1.x~2.2. 구 키는 Boot 3.0에서 제거) |
+| `server.tomcat.connection-timeout: 20s` | 2.2.0+ | `server.connection-timeout = 20000` (ms 정수, Boot 1.x~2.1. 2.3에서 제거) |
+| `server.tomcat.keep-alive-timeout: 15s` | 2.5.0+ | `WebServerFactoryCustomizer` Bean 오버라이드 필요 |
+| `server.tomcat.max-keep-alive-requests: 100` | 2.5.0+ | `WebServerFactoryCustomizer` Bean 오버라이드 필요 |
 
 #### 2.4.3 IBM WebSphere Liberty 23.x
 
@@ -191,7 +197,8 @@ JAVA_OPTS="-Xms2560m -Xmx2560m \
 -XX:MaxMetaspaceSize=512m
 -XX:+UseParallelGC
 -XX:+HeapDumpOnOutOfMemoryError
--Xlog:gc*:file=/var/log/wlp/gc.log:time,uptime,level,tags:filecount=10,filesize=50M
+-XX:HeapDumpPath=/var/log/wlp
+-Xlog:gc*:file=/var/log/wlp/gc-%p.log:time,uptime,level,tags:filecount=10,filesize=50M
 ```
 
 **JVM 벤더(배포판)별 GC 옵션 호환성**
@@ -199,7 +206,7 @@ JAVA_OPTS="-Xms2560m -Xmx2560m \
 | 항목 | HotSpot (Temurin 등) | OpenJ9 (IBM Semeru) |
 |:---|:---|:---|
 | GC 정책 | `-XX:+UseParallelGC` | `-Xgcpolicy:gencon` (Gencon 권장) |
-| GC 로그 | `-Xlog:gc*:file=...` | `-Xverbosegclog:/var/log/wlp/gc.log` |
+| GC 로그 | `-Xlog:gc*:file=...` | `-Xverbosegclog:/var/log/wlp/gc.%Y%m%d.%H%M%S.%pid.log,10,10000` (10파일 롤링, 파일당 10,000 GC 사이클) |
 | Heap Dump | `-XX:+HeapDumpOnOutOfMemoryError` | `-XX:+HeapDumpOnOutOfMemoryError` (호환) |
 
 > 본 규정의 JVM 옵션은 **HotSpot 엔진**(Eclipse Temurin 등) 기준임. 가동 환경이 **IBM Semeru Runtime**(OpenJ9 엔진) 기반일 경우, HotSpot 전용 GC 옵션이 인식되지 않거나 무시되므로 해당 벤더 스펙에 맞는 GC 정책 옵션을 별도 확인 후 적용해야 함.
@@ -306,7 +313,7 @@ net.ipv4.ip_local_port_range = 32768 65535
 | **net.ipv4.tcp_tw_reuse** | `1` | TIME_WAIT 상태의 소켓을 안전하게 재사용하도록 허용. 대량 커넥션 요청 시 로컬 포트 고갈(Ephemeral Port Exhaustion) 차단 |
 | **net.ipv4.ip_local_port_range** | `32768~65535` | WAS→DB 등 아웃바운드 연결 시 커널이 자동 할당하는 임시 포트 범위. 기본값 상한(60999)에서 65535로 확장하여 약 33,000개 가용 포트 확보. 시작점을 1024까지 내리지 않는 이유는 서비스 포트(8080, 5432, 27017 등)와 중첩 시 `Address already in use` 장애가 간헐적으로 발생하기 때문 |
 
-> **somaxconn ↔ acceptCount 연동**: 실제 Listen Backlog는 `min(acceptCount, somaxconn)`으로 결정됨. WAS 기본 `acceptCount`(100)에서는 somaxconn(4,096)이 더 크므로 `acceptCount`가 실제 Backlog가 됨. `acceptCount`를 500~1,000으로 상향 운영하는 환경에서도 somaxconn 4,096이 충분한 상한을 제공함.
+> **somaxconn ↔ acceptCount 연동**: 실제 Listen Backlog는 `min(acceptCount, somaxconn)`으로 결정됨. WAS 표준 `acceptCount`(1,024)에서는 somaxconn(4,096)이 더 크므로 `acceptCount`가 실제 Backlog가 됨. somaxconn 4,096은 acceptCount 상향(최대 4,096까지)에 대비한 커널 측 여유 상한임.
 
 ---
 
@@ -908,7 +915,7 @@ MongoDB driver socketTimeoutMS (0 = 무제한, 애플리케이션 레벨 제어)
 | **HikariCP maxLifetime** | `1,620,000ms` (27분) | 풀(Pool) 내부 커넥션의 최대 생존 수명. 하위 모든 DB의 유휴 세션 제한(30분) 및 사내망 방화벽 임계치(30분)보다 3분 먼저 커넥션을 스스로 폐기 및 재생성(Recycle)하여, DB 또는 방화벽이 먼저 연결을 강제 차단함에 따라 발생하는 커넥션 단절 예외(**Connection reset**)를 원천 차단함. PgPool-II 경유 시 `child_life_time`(28분)과의 1분 갭도 확보 |
 | **HikariCP connectionTimeout** | `30,000ms` (30초) | 애플리케이션 스레드가 풀에서 커넥션을 획득하기 위해 대기하는 최대 시간. DB 병목 시 스레드가 무한 대기하여 WAS 전체 스레드 풀이 고갈되는 현상을 방지하는 최후의 안전장치(**Fail-Fast**) |
 | **HikariCP minimumIdle** | `= maxPoolSize` | 상시 유지할 가용 유휴 커넥션의 최소 개수를 `maxPoolSize`와 동일하게 강제. 트래픽 스파이크 유입 시 커넥션 풀이 동적으로 축소 및 확장되면서 발생하는 CPU 및 네트워크 핸드셰이크 오버헤드를 제거하는 **Fixed-size pool** 전략 |
-| **HikariCP keepaliveTime** | `60,000ms` (1분) | 유휴 커넥션의 유효성을 검증하기 위해 주기적으로 DB에 송신하는 초경량 생존 신호(Ping) 주기. 중간 방화벽의 세션 유휴 무단 차단(**Silent Drop**)을 예방하고, 일시적 네트워크 순단 발생 시 죽은 커넥션(**Stale Connection**)을 최대 1분 이내에 신속히 감지하여 제거함 |
+| **HikariCP keepaliveTime** | `60,000ms` (1분) | 유휴 커넥션의 유효성을 검증하기 위해 주기적으로 DB에 송신하는 초경량 생존 신호(Ping) 주기. 중간 방화벽의 세션 유휴 무단 차단(**Silent Drop**)을 예방하고, 일시적 네트워크 순단 발생 시 죽은 커넥션(**Stale Connection**)을 최대 1분 이내에 신속히 감지하여 제거함. **HikariCP 4.0+ (Spring Boot 2.5+ 내장)부터 지원 -- 2.4 이하(내장 HikariCP 3.x)에서 설정 시 바인딩 오류로 기동 실패하므로 해당 줄 제외** |
 
 > **keepaliveTime 설정 필수사항**: WAS와 DB 사이에 방화벽이 존재하는 환경에서는 방화벽의 유휴 세션 타임아웃이 양 단말에 통보 없이 커넥션을 **Silent Drop**할 수 있음.
 > - `keepaliveTime`은 방화벽의 유휴 타임아웃보다 **짧은 값**으로 설정

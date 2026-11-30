@@ -197,3 +197,74 @@
 - [x] CLAUDE.md 신설(하네스 포인터 + 인덱스 + 변경 이력), AGENTS.md/.opencode/ 삭제(완전 전환)
 - [x] harness/·study/ 기존 문서 참조 갱신(AGENTS.md->CLAUDE.md, .opencode->.claude, ralph/ulw 루프 정책 재작성, context7 언거 정리)
 - [x] harness/ 지식 파일은 제자리 유지(reports/study 기존 링크 보존), 스킬이 경로 참조
+
+## Phase 18: MariaDB 10.4/10.5 튜닝 리서치 (신규 도메인) [In Progress]
+
+- [x] `research/mariadb/mariadb-10.4-10.5-tuning-research.md` 신규 작성 (공식 문서·소스 코드 기준, 2026-09-16)
+  - [x] 버전/EOL: 10.4.12/10.4.21/10.5.27 실재 확인 + 시리즈 EOL(10.4 2024-06-18 / 10.5 2025-06-24) + CVE 격차(78/56/5개, RCE 2건 포함) + 10.4→10.5 설정 차이표·업그레이드 절차
+  - [x] 서버 config: 파라미터 매트릭스(10.4/10.5 기본값 + 공식 권장) + 커넥션당 메모리 곱 구조 + 공식 튜닝 문서 지도 + 기본값 방치 문제 포인트 9건
+  - [x] 커널/OS: 공식 권장 항목(vm.swappiness=1, I/O 스케줄러 none/mq-deadline, noatime, LimitNOFILE+fs.nr_open, fs.aio-max-nr) + open_files_limit/back_log 자동 산정식(소스 검증) + "공식 문서에 명시 없음" 항목 분리
+  - [x] 리서치 트랙 간 상충 1건(innodb_log_file_size 10.5 기본값) 소스 코드 원문(ha_innodb.cc)으로 확정 판정: 48MB→96MB
+  - [x] CLAUDE.md 리서치 섹션 링크 추가
+- [x] TA 결정 완료(2026-09-17): MariaDB 표준 가이드 스코프 편입 — 서버 튜닝·config 최적화 작업 진행
+- [x] TA 결정 완료(2026-09-17): 표준값은 10.5 기준 + 10.4 호환 노트 — LTS 이행은 별도 로드맵
+- [x] MariaDB 표준값 산정(2026-09-17): `harness/mariadb-rules.md`(산정 공식) + `reports/final/mariadb.md`(정본, RAM 매트릭스·10.5 기준 my.cnf·10.4 호환 노트) 작성
+- [ ] MariaDB 도메인 하네스 구축 (스코프 편입에 따름)
+  - [x] `harness/mariadb-rules.md` 작성
+  - [ ] mariadb-tuner 에이전트 + mariadb-tuning 스킬 신설
+
+## Phase 19: Caddy 2.10.2 웹서버 도메인 추가 [Completed]
+
+- [x] `research/caddy/caddy-2.10-tuning-research.md` 공식 문서 리서치 (caddyserver.com/docs + v2.10.2 태그 소스 코드 검증)
+  - [x] config/튜닝: global options 매트릭스(14종), reverse_proxy 기본값, 운영·보안, 성능 관련(공식 튜닝 페이지 부재 확인)
+  - [x] 커널/OS·systemd: 공식 caddy.service(별도 dist 저장소), LimitNOFILE 1048576 포함, GOMAXPROCS/GOMEMLIMIT 소스 자동 설정 확인
+  - [x] 버전/보안: 2.10.2는 공식 보안 지원 대상 외("2.latest" 단독) — 2.11.4 상향 권고 도출. 문서-소스 불일치 2건 기록
+- [x] TA 결정 완료(2026-09-17): Caddy 용도 미상 — 프록시/정적/TLS 각 패턴별 "최소 필수 튜닝" 가이드로 작성(과도한 파라미터 다이얼 지양)
+- [x] Caddy 표준 가이드 작성: `reports/final/caddy.md` (step-by-step 적용서, 무중단 reload 원칙, 버전 업그레이드만 IT ONE, 업스트림 keepalive 10s < WAS keepAliveTimeout 15s 캐스케이드 정렬)
+- [ ] Caddy 도메인 하네스 구축: 전용 에이전트/스킬 또는 webserver-tuner 확장 (후속)
+
+## Phase 20: nginx 1.22.1 웹서버 도메인 추가 [In Progress]
+
+- [x] `research/nginx/nginx-1.22-tuning-research.md` 공식 문서·1.22.1 소스 tarball 기반 리서치 (2026-09-22)
+  - [x] 버전/EOL: 1.22.1(2022-10-19, 브랜치 마지막 릴리스) → 2023-04-11 지원 종료. 미수정 CVE 19건(major 1건, 기본 빌드 도달 10건) 전수 확인
+  - [x] config: 디렉티브 기본값 매트릭스 + 1.22.1↔현재 문서 기본값 차이 4건(proxy_http_version/keepalive 기본 활성/ssl_protocols/http2 방식) + upstream keepalive 3종 세트 필수 조건 확인
+  - [x] reload/restart 매트릭스: listen backlog reload 반영(1.22.1 소스 "change backlog via listen()" 확정, 공식 문서 미명시) — 재시작 항목 없음 확정
+  - [x] 커널/OS·systemd: 공식 유닛 전 패키징(nginx.org/RHEL/Debian/Ubuntu) LimitNOFILE 부재 → worker_rlimit_nofile(reload 반영) 표준 채택
+  - [x] CLAUDE.md 리서치 섹션 링크 추가
+- [x] TA 결정 완료(2026-09-22): nginx 전사 표준 편입 — web-nginx.md 패턴형(역방향 프록시 중심), 62GB/16vCPU WAS 병설 서버 산정 예시 반영
+- [x] nginx 표준 가이드 작성: `reports/final/web-nginx.md` (step-by-step 적용서, 전 항목 무중단 reload — IT ONE 항목 없음, Web→WAS 캐스케이드 10s<15s/90<100 정렬, WAS 병설 원칙·모니터링 포함)
+- [ ] nginx 도메인 하네스 구축: 전용 에이전트/스킬 또는 webserver-tuner 확장 (후속 — MariaDB·Caddy와 동시 검토)
+
+## Phase 21: WAS 단일 인스턴스 Heap 준용값 + GC 기준선 예외 규칙 (V6) [Completed]
+
+- [x] TA 결정 완료(2026-11-09): 8 GB+ 단일 인스턴스 표준 누락 보완 — 비표준 구성 명시 후 공식 준용값 각주화 (8 GB=5,120m / 16 GB=10,240m / 32 GB=20,480m)
+- [x] TA 결정 완료(2026-11-09): GC 기준선(4,096m 분기)은 범용 웹 기본값으로 유지, 워크로드 특성별 예외 허용 — 배치/처리량 위주 Parallel 허용 / 지연 민감 온라인 G1 허용 (GC 로그 검증 조건부)
+- [x] V6 버저닝: `reports/was-standard-guide-v6.md` 생성 + 검증 체크리스트(#2 Heap<70% 전 통과) 실행
+- [x] 정본 동기화: `reports/final/was.md` + `reports/final-standard-guide.md` 해당 섹션 갱신
+- [x] `harness/was-rules.md` §2.2/§2.3 기준선 갱신(TA 결정 사유 기록)
+- [x] CLAUDE.md 권위 계층·버전 히스토리 링크 V5 -> V6
+
+## Phase 22: WAS 정본 런북형 전환 — 단일 인스턴스 매트릭스 일반화 + 문체 정비 (V7) [Completed]
+
+- [x] TA 지시(2026-11-10): 단일 인스턴스 기준이 적용 절차에 반영되지 않음 + AI스멜 제거 — 문서만 보고 바로 적용 가능해야 함
+- [x] `reports/final/was.md` STEP 0~5 런북형 재작성(web-nginx.md 정본 형식 차용, (효과) 주석 병기, 재시작 항목 IT ONE 표기)
+- [x] 단일 인스턴스(8/16/32 GB)를 §2.2 각주에서 STEP 2.1 매트릭스 정식 표로 승격 — 표준값은 v6와 동일
+- [x] 문체 정비: 결정 이력 표기("TA 결정" 날짜)·변경 이력 각주("정정" 노트) 본문 제거, 볼드 남용 축소, 명령 블록 예시 기준(8GB/2인스턴스)+값 교체 규칙 명시
+- [x] V7 버저닝: was-standard-guide-v7.md 생성 + CLAUDE.md 링크 V6 -> V7
+- [x] 표준값 변경 없음 확인(매트릭스 4행+단일 3행, GC/스레드/풀/타임아웃/커널 값 v6과 동일) — cross-domain-verifier 검증
+
+## Phase 23: WAS 정본 TA 기술 검증 7건 반영 (V8) [Completed]
+
+- [x] TA 기술 검증(2026-11-10) 7건: ① acceptCount 100→1,024(somaxconn 모순 해소) ② HikariCP keepaliveTime 버전 제약(4.0+/Boot 2.5+ 전용, 2.4 이하 기동 실패) ③ Spring Boot 프로퍼티 도입 버전 교정 ④ Liberty maxIdleTime 동작 조건 교정(고정 풀에서 미동작, agedTimeout이 핵심) ⑤ HeapDumpPath 디렉터리 지정 + GC 로그 %p + OpenJ9 롤링 ⑥ Java 버전 8/11/17/21/25 교정 + Java 8 GC 로그 분기 ⑦ STEP 5 전 인스턴스 루프 확인
+- [x] 팩트 교차 검증(공식 문서): threads.* = 2.3.0, connection-timeout = 2.2.0(지시값 2.3.0과 상이 — 이슈 #18473로 2.2 확정), keep-alive 2종 = 2.5.0, HikariCP keepaliveTime = 4.0.0 → harness/vendor-research.md §4.6 기록
+- [x] `reports/final/was.md` 전문 재작성(V8) + was-standard-guide-v8.md 생성 + CLAUDE.md V8 링크
+- [x] 동기화: final-standard-guide.md(acceptCount 3곳·Boot 표·keepaliveTime 노트·연동 노트) + harness/was-rules.md(acceptCount·Java 버전)
+- [x] cross-domain-verifier 검증(CONDITIONAL PASS) 후속 조치: WARN 1 통합본 JVM 블록 동기화(HeapDumpPath 디렉터리·gc-%p.log·OpenJ9 롤링 4곳), WARN 2 OpenJ9 %pid 토큰+롤링 파라미터(x=파일 수, y=GC 사이클 수) 공식 문서 확정(vendor-research §4.6), WARN 3 was-rules §6 커널값 정본 STEP 1 정합화, INFO 엔진별 경로 단서 2건 + CLAUDE.md 변경 이력 등재
+
+## Phase 24: WAS 정본 IT ONE 표기 제거 (V9) [Completed]
+
+- [x] TA 지시(2026-11-10): was.md·was-standard-guide에서 IT ONE 관련 내용 제거 — WAS 재시작 안내는 순차 재시작/시간대 협의 중심으로 전환
+- [x] 제거 6곳: 헤더 적용 원칙, mermaid STEP 5 노드, STEP 3 절 제목, STEP 5 절 제목, STEP 5 직접 금지 문구, IT ONE 요청서 예시 블록 전체
+- [x] 재시작 절차는 유지(1대씩 순차 재시작 무중단 / 단일 인스턴스 시간대 협의) + systemctl restart 명령 추가
+- [x] V9 버저닝 + CLAUDE.md 링크 V8 -> V9, 잔여 IT ONE 0건 확인(grep)
+- [x] 타 도메인 정본(mariadb/caddy/web-nginx)·통합본 타 섹션의 IT ONE 표기는 미변경(WAS 범위 한정)

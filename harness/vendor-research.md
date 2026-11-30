@@ -182,3 +182,17 @@
 | 본 규정 권장값 | RAM별 차등 32/64/128/256MB | **8.0 기본값 100MB 고정** | MongoDB 6.0+ `allowDiskUse` 기본 true → 한계 초과 시 자동 disk spill(쿼리 실패 아님). RAM별 상향은 실효성 미미 |
 
 > 출처: [MongoDB JIRA SERVER-44053](https://jira.mongodb.org/browse/SERVER-44053), [MongoDB 소스 query_knobs.idl (master)](https://github.com/mongodb/mongo/blob/master/src/mongo/db/query/query_knobs.idl), [cursor.allowDiskUse() 공식 문서](https://www.mongodb.com/docs/manual/reference/method/cursor.allowDiskUse/) (6.0+ 기본 100MB + 자동 disk spill). 본 정정은 공식 reference/parameters 문서에 누락된 internal 파라미터를 소스 코드와 JIRA로 회수한 사례 — verify-standards 신뢰 계층 1~2(공식 JIRA + 소스) 준수.
+
+### 4.6 [2026-11-10] Spring Boot 프로퍼티 도입 버전 확정 + HikariCP keepaliveTime 버전 제약
+
+| 항목 | 기존 | 변경 | 근거 |
+| :--- | :--- | :--- | :--- |
+| `server.tomcat.threads.*` 도입 | "Boot 2.0 도입"(v5~v7) | **Boot 2.3.0 도입** | [2.3 Configuration Changelog](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.3-Configuration-Changelog) relocation: `server.tomcat.max-threads` -> `server.tomcat.threads.max`. Boot 1.x~2.2는 구 키 사용 |
+| `server.tomcat.connection-timeout` 도입 | 미명시 | **Boot 2.2.0 도입** (구 키 `server.connection-timeout`은 2.2 deprecated -> 2.3 제거) | [이슈 #18473](https://github.com/spring-projects/spring-boot/issues/18473) + 2.3 Changelog "server.connection-timeout removed (Each server behaves differently)". 2.3 체인지로그에 신규 키 등재 없음 -> 2.3.0 도입설과는 불일치(2.3.0=구키 제거 시점) |
+| `max-keep-alive-requests` 도입 | "Boot 2.4.0"(v5~v7) | **Boot 2.5.0** (keep-alive-timeout과 동일) | [2.5 Configuration Changelog](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.5-Configuration-Changelog) "New in 2.5.0"에 두 키 모두 등재 |
+| HikariCP `keepaliveTime` | 버전 제약 미명시 | **HikariCP 4.0.0에서 추가(PR #1699), Boot 2.5+ 내장. 2.4 이하(3.x 내장)에서는 미지원 키 바인딩 오류로 기동 실패 -- 해당 줄 제외** | [HikariCP CHANGES 4.0.0](https://github.com/brettwooldridge/HikariCP/blob/dev/CHANGES) |
+| WAS acceptCount | 100 (고정) | **1,024 (고정, somaxconn 4,096과 세트)** | somaxconn 4,096 권장과 acceptCount 100 고정의 모순(실제 큐=min=100으로 커널 튜닝 무의미) 해소. TA 기술 검증(2026-11-10) |
+
+> 본 항목은 TA 기술 검증 7건(2026-11-10) 반영 과정에서 공식 Configuration Changelog/이슈/CHANGES 원문으로 재확정한 사실. Boot 2.x 세부 버전 확인 절차는 WAS 정본(final/was.md V8) STEP 3.B 참조.
+
+> **추가 확인(2026-11-10)**: OpenJ9 `-Xverbosegclog` 파일명 토큰/롤링 — [공식 문서](https://eclipse.dev/openj9/docs/xverbosegclog/)에서 "Dump agent tokens can be used in the filename"(기본 파일명 `verbosegc.%Y%m%d.%H%M%S.%pid.txt`)으로 `%pid`·`%Y%m%d.%H%M%S` 토큰 공식 지원 확인. 롤링 파라미터 `,x,y`는 **x=순환 파일 수, y=파일당 GC 사이클 수**(줄 수 아님) — 정본 V8 표기 "10,000 GC 사이클"의 근거.

@@ -6,7 +6,7 @@
 
 ## 하네스: 전사 인프라 튜닝 TA
 
-**목표:** Web(Apache)/WAS(JVM)/PostgreSQL/PgPool-II/MongoDB/Linux 커널 튜닝 작업을 전문 에이전트 + 검증 스킬로 수행하고, 표준 가이드라인의 정합성(불변량)과 시효성을 보장한다.
+**목표:** Web(Apache·Caddy·nginx)/WAS(JVM)/PostgreSQL/PgPool-II/MongoDB/MariaDB/Linux 커널 튜닝 작업을 전문 에이전트 + 검증 스킬로 수행하고, 표준 가이드라인의 정합성(불변량)과 시효성을 보장한다. (MariaDB·Caddy·nginx는 리서치·정본 단계 — 전용 에이전트/스킬 신설 진행 예정)
 
 **트리거:** 인프라 튜닝·표준값 산정·Gap 분석·가이드 갱신·커널 파라미터 작업 요청 시 `ta-infra-orchestrator` 스킬을 사용한다(라우팅 매트릭스가 도메인 에이전트/스킬을 지정). 단순 사실 질문은 직접 응답. 에이전트 정의는 `.claude/agents/`, 스킬은 `.claude/skills/`에 있다.
 
@@ -14,19 +14,22 @@
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |------|----------|------|------|
 | 2026-08-21 | OpenCode 하네스 → Claude 하네스 전환. 에이전트 6종·스킬 9종 신규 구축, AGENTS.md·`.opencode/` 삭제, CLAUDE.md 신설 | 전체 | Claude Code 전환 + TA 튜닝 도메인(Web/커널) 확장 |
+| 2026-09-17 | MariaDB·Caddy 신규 도메인 편입(TA 결정). `research/{mariadb,caddy}/` + `harness/mariadb-rules.md` + `reports/final/{mariadb,caddy}.md` 작성. 정본 가이드를 step-by-step 적용서 형식으로 전환(재시작 항목 IT ONE 표기). 문자셋 서버 기본값은 서비스별 상이 가능해 전사 표준 제외(TA 결정) | 전체 | TA 스코프 확장 결정 + MariaDB EOL·Caddy 보안 지원 종료 대응 |
+| 2026-09-22 | nginx 신규 도메인 편입(TA 결정). `research/nginx/` + `reports/final/web-nginx.md` 작성(1.22.1 기준, 역방향 프록시 중심 패턴형). Web→WAS 캐스케이드(업스트림 keepalive 10s < 15s / 90 < 100) 및 WAS 동일 호스트 병설 원칙 포함. 전 항목 무중단 reload 적용(IT ONE 항목 없음) | 전체 | nginx 1.22.1 지원 종료(EOL)·CVE 19건 노출 대응 + Web/WAS 병설 서버 튜닝 표준화 |
+| 2026-11-10 | WAS 정본 런북형 전환(V7) + TA 기술 검증 7건 반영(V8): acceptCount 100→1,024(somaxconn 모순 해소), Spring Boot/HikariCP 버전 팩트 교정(threads 2.3.0·connection-timeout 2.2.0·keep-alive 2종 2.5.0·keepaliveTime 4.0+), Liberty maxIdleTime 동작 조건 교정, JVM 경로 충돌 방지(HeapDumpPath 디렉터리·gc-%p·OpenJ9 롤링), Java 8 GC 로그 분기, 8GB+ 단일 인스턴스 매트릭스 정식 표 승격. `harness/was-rules.md` §6 커널값 정본 정합화 포함 | reports/final/was.md 등 | TA 지시(문서 자기완결성·AI스멜 제거) + TA 기술 검증 7건 |
 
 ## 산출물 정본과 권위 계층
 
 ```mermaid
 graph TD
-    A["1순위 reports/final-standard-guide.md<br/>+ reports/final/*.md (통합 확정 정본)"] --> B["2순위 reports/{was,db}-standard-guide-v{N}.md<br/>개별 최신본(WAS v5 / DB v4)"]
+    A["1순위 reports/final-standard-guide.md<br/>+ reports/final/*.md (통합 확정 정본)"] --> B["2순위 reports/{was,db}-standard-guide-v{N}.md<br/>개별 최신본(WAS v9 / DB v4)"]
     B --> C["3순위 이전 버전(-v1 ~ v{N-1})<br/>히스토리 보존, 삭제 금지"]
     style A fill:#d4edda,stroke:#28a745
     style C fill:#e8e8e8,stroke:#999
 ```
 
 - 통합 확정본: `reports/final-standard-guide.md`
-- 서버별 실무 배포본(정본): `reports/final/{web,was,postgresql,pgpool-ii,mongodb}.md`
+- 서버별 실무 배포본(정본): `reports/final/{web,web-nginx,was,postgresql,pgpool-ii,mongodb,mariadb,caddy}.md`
 - 정본 변경 시: 개별 최신본(-v{N}) 동기 갱신 + 본 파일 링크 최신화(절차는 `update-guide` 스킬)
 
 ## 디렉토리 지도
@@ -49,6 +52,7 @@ graph TD
 | `harness/was-rules.md` | WAS 산정 공식(Thread/Heap/GC/Pool) + 검증 체크리스트 |
 | `harness/postgresql-rules.md` | PostgreSQL + PgPool-II 산정 공식 + 70% Ceiling + 체크리스트 |
 | `harness/mongodb-rules.md` | MongoDB 산정 공식(WiredTiger/PSS/ESR) + Write Concern + 체크리스트 |
+| `harness/mariadb-rules.md` | MariaDB 산정 공식(10.5 기준 buffer pool 60~70%) + 10.4 호환 노트 + 체크리스트 |
 | `harness/gotchas.md` | 절대 금지 10종 + 도메인 공통 불변량(방화벽 30min, 70% Ceiling, 타임아웃 캐스케이드) |
 | `harness/team-profiles.md` | 4개 팀 현재 설정 정규화(Gap 분석 기준) |
 | `harness/vendor-research.md` | 벤더별 권장 튜닝값 리서치 로그 + 표준값 도출 근거 |
@@ -73,7 +77,7 @@ graph TD
 
 ## 버전 히스토리 (참조용)
 
-- WAS: [V5](./reports/was-standard-guide-v5.md) | [V4](./reports/was-standard-guide-v4.md) | [V3](./reports/was-standard-guide-v3.md) | [V2](./reports/was-standard-guide-v2.md) | [V1](./reports/was-standard-guide.md)
+- WAS: [V9](./reports/was-standard-guide-v9.md) | [V8](./reports/was-standard-guide-v8.md) | [V7](./reports/was-standard-guide-v7.md) | [V6](./reports/was-standard-guide-v6.md) | [V5](./reports/was-standard-guide-v5.md) | [V4](./reports/was-standard-guide-v4.md) | [V3](./reports/was-standard-guide-v3.md) | [V2](./reports/was-standard-guide-v2.md) | [V1](./reports/was-standard-guide.md)
 - DB: [V4](./reports/db-standard-guide-v4.md) | [V3](./reports/db-standard-guide-v3.md) | [V2](./reports/db-standard-guide-v2.md) | [V1](./reports/db-standard-guide.md)
 - 학습: [TA 커리큘럼](./study/README.md) | [Linux 심화](./study/linux/README.md)
 
@@ -82,5 +86,8 @@ graph TD
 - [PostgreSQL 아키텍처 비교](./research/postgresql/architecture-comparison.md) — Standalone/SR/PgPool+SR/Patroni/repmgr
 - [MongoDB 아키텍처 비교](./research/mongodb/architecture-comparison.md) — Standalone/Replica Set/Sharded Cluster
 - [WAS-DB 연동 연구](./research/was/was-db-integration.md) — 아키텍처별 타임아웃/커넥션 풀 산정 기준
+- [MariaDB 10.4/10.5 튜닝 리서치](./research/mariadb/mariadb-10.4-10.5-tuning-research.md) — 버전/EOL·config·커널/OS (공식 문서·소스 코드 기준, 2026-09-16)
+- [Caddy 2.10.2 튜닝 리서치](./research/caddy/caddy-2.10-tuning-research.md) — 버전/보안 지원·config·OS/systemd (공식 문서·소스 코드 기준, 2026-09-17)
+- [nginx 1.22.1 튜닝 리서치](./research/nginx/nginx-1.22-tuning-research.md) — 버전/EOL·CVE·config·커널/OS (공식 문서·1.22.1 소스 코드 기준, 2026-09-22)
 
 > 신규 리서치 추가 시 이 섹션에 링크를 추가한다(출처 명시 의무).
